@@ -17,6 +17,13 @@
   #huds.on { opacity:1; }
   #musicHud { position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:30; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(10,30,50,.45); color:#fff; font-size:18px; cursor:pointer; backdrop-filter:blur(6px); }
   #musicHud.off { opacity:.55; }
+  #pauseHud { position:fixed; top:12px; left:50%; transform:translateX(-50%); margin-left:50px; z-index:30; width:40px; height:40px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(10,30,50,.45); color:#fff; font-size:16px; cursor:pointer; }
+  #huds:not(.on) ~ #pauseHud, #huds.paused ~ #pauseHud, #huds.paused ~ #touch, #huds.paused ~ #mring { display:none !important; }
+  #pause { z-index:40; justify-content:center; gap:22px; }
+  #pause > :first-child { margin-top:0; }
+  .pbtns { flex-direction:column; align-items:stretch; min-width:min(300px, 86vw); }
+  .phint { font-size:13px; font-weight:700; opacity:.8; max-width:520px; }
+  body.touchui .phint { display:none; }
   #huds:not(.on) ~ #musicHud { display:none; }
   #musicBtn.off { opacity:.7; }
   .phud { position:fixed; pointer-events:none; overflow:hidden; }
@@ -189,6 +196,7 @@
   /* touch: speed + nitro sit top-right under the time so the bottom stays clear for the buggy and the controls */
   body.touchui .phud .br { right:calc(16px + env(safe-area-inset-right,0px)); left:auto; transform:none; bottom:auto; top:calc(84px + env(safe-area-inset-top,0px)); min-width:0; width:132px; padding:6px 10px; text-align:right; }
   body.touchui .phud .br .speed { font-size:30px; } body.touchui .phud .br .speedUnit { font-size:11px; } body.touchui .phud .br .lbl { margin-top:2px !important; }
+  body.touchui #pauseHud { left:auto; transform:none; margin:0; right:calc(16px + env(safe-area-inset-right,0px)); top:calc(212px + env(safe-area-inset-top,0px)); width:34px; height:34px; font-size:13px; }
   body.touchui #musicHud { left:auto; transform:none; right:calc(16px + env(safe-area-inset-right,0px)); top:calc(170px + env(safe-area-inset-top,0px)); width:34px; height:34px; font-size:15px; }
   body.touchui .phud .bl { bottom:auto; top:calc(92px + env(safe-area-inset-top,0px)); } body.touchui .phud .mini { width:96px; height:96px; }
   body.touchui #tL, body.touchui #tR, body.touchui #wheel { bottom:calc(16px + env(safe-area-inset-bottom,0px)) !important; }
@@ -209,6 +217,7 @@
 <canvas id="game"></canvas>
 <div id="huds"></div>
 <button id="musicHud" title="Music on/off (N)">🎵</button>
+<button id="pauseHud" title="Pause (Esc / P)">⏸</button>
 <div id="divider"></div>
 <div id="mring" hidden><i></i></div>
 <div id="touch">
@@ -309,9 +318,15 @@
   <div class="finbtns"><button class="go" id="againBtn">RACE AGAIN</button><button class="go alt" id="menuBtn">MENU</button></div>
 </div>
 
+<div id="pause" class="overlay hide">
+  <h1 id="pTitle">PAUSED</h1>
+  <div class="finbtns pbtns"><button class="go" id="pResume">RESUME</button><button class="go orange" id="pRestart">RESTART RACE</button><button class="go alt" id="pLeave">LEAVE RACE</button></div>
+  <div class="phint"><kbd>Esc</kbd> / <kbd>P</kbd> or 🎮 <b>Menu</b> to resume · click the track to grab the mousepad again</div>
+</div>
+
 <div id="invite"><span>🏁 <b id="invFrom"></b> challenges you to a race!</span><button id="invYes">ACCEPT</button><button id="invNo">Decline</button></div>
 <div id="toast"></div>
 
-<script src="game.js?v=17"></script>
+<script src="game.js?v=18"></script>
 </body>
 </html>

@@ -259,7 +259,7 @@ function placeCar(c, i, lat) {
   c.vx = c.vz = c.vy = 0; c.vf = c.vl = 0; c.steer = 0; c.grounded = true; c.air = 0; c.up.set(0, 1, 0);
 }
 let mode = 'solo', locals = [], netHost = false, splitLayout = store.get('ccr_split', 'lr');
-let finishOrder = 0, raceT = 0, state = 'menu', countT = 0, lastCount = 9, resultsOpen = false, resultsT = 0;
+let paused = false, pausedAt = 0, finishOrder = 0, raceT = 0, state = 'menu', countT = 0, lastCount = 9, resultsOpen = false, resultsT = 0;
 function resetRace() {
   cars.forEach((c, k) => {
     placeCar(c, N - 7 - 7 * (k >> 1), k % 2 ? -3.6 : 3.6); c.dist = c.idx - N; c.lap = -1; c.finished = false; c.finishT = 0; c.bestLap = 0; c.coins = 0; c.nitro = 0.5; c.boostT = 0;
@@ -563,6 +563,7 @@ function bindViews() {
 }
 function startRace() {
   unlockAudio();
+  if (paused) setPause(false);
   resetRace(); state = 'countdown'; countT = 3.6; if (touch.tiltOk) recentre(); lastCount = 9; resultsOpen = false;
   $('menu').classList.add('hide'); $('finish').classList.add('hide'); $('huds').classList.add('on');
   views.forEach(v => { v.snap = true; v.cam.clearViewOffset(); });
@@ -600,6 +601,7 @@ function renderResults() {
   $('results').innerHTML = h;
 }
 function exitRace() {
+  if (paused) { paused = false; $('pause').classList.add('hide'); $('huds').classList.remove('paused'); if (AC) unlockAudio(); }
   const wasOnline = mode === 'online';
   if (wasOnline && net) net.closeRoom();
   resultsOpen = false; $('finish').classList.add('hide'); $('huds').classList.remove('on');
@@ -607,6 +609,9 @@ function exitRace() {
   showScreen(wasOnline ? 'scrOnline' : 'scrMain');
 }
 $('againBtn').onclick = () => startRace();
+$('pResume').onclick = () => setPause(false); $('pRestart').onclick = () => startRace(); $('pLeave').onclick = () => exitRace();
+$('pauseHud').onclick = (e) => { e.stopPropagation(); setPause(true); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && driving() && mode !== 'online') setPause(true); });
 $('menuBtn').onclick = exitRace;
 
 // ───────────────────────── input: keyboard (shared or split), gamepads, touch ─────────────────────────
@@ -625,6 +630,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !touch.on && mode !== 'split') setSteer(!ring.on);
   if (state === 'race') { if (e.code === 'KeyR' && locals[0]) placeCar(locals[0].car, locals[0].car.idx, 0); if (e.code === 'Backspace' && locals[1]) placeCar(locals[1].car, locals[1].car.idx, 0); }
   if (e.code === 'Escape' && state === 'menu') showScreen('scrMain');
+  if ((e.code === 'Escape' || e.code === 'KeyP') && driving() && !e.repeat) { if (!paused) setPause(true); else if (performance.now() - pausedAt > 400) setPause(false); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -679,10 +685,23 @@ if ('ontouchstart' in window || (navigator.maxTouchPoints > 0 && matchMedia('(po
   syncTouchUI();
 }
 let wheelDeg = 0;
+// ── pause menu (Esc / P, the controller's Menu button, the ⏸ button on phones; also when the pointer is released,
+// the controller drops out or the tab is hidden). Solo and split-screen races freeze; online races keep going.
+function setPause(on, title) {
+  if (on === paused || (on && !driving())) return;
+  paused = on; pausedAt = performance.now();
+  $('pTitle').textContent = title || (mode === 'online' ? 'RACE STILL RUNNING' : 'PAUSED');
+  $('pRestart').style.display = mode === 'online' ? 'none' : '';
+  $('pause').classList.toggle('hide', !on); $('huds').classList.toggle('paused', on);
+  if (AC && mode !== 'online') { if (on) AC.suspend().catch(() => {}); else unlockAudio(); }
+  if (on) { if (document.pointerLockElement) document.exitPointerLock(); ring.reset(); for (const L of locals) if (L.inp) { L.inp.throttle = L.inp.steer = 0; L.inp.hand = L.inp.nitro = false; }
+    if (gpads.used) $('pResume').focus({ preventScroll: true }); }
+  else if (document.activeElement && $('pause').contains(document.activeElement)) document.activeElement.blur();
+}
 // ── Xbox controller + mousepad ring (same scheme as Apex Karts; see src/controls.js) ──
 const gpads = new Pads(), ring = new Ring(document.getElementById('game'));
 const driving = () => state === 'race' || state === 'countdown';
-ring.active = () => driving() && mode !== 'split' && !touch.on;
+ring.active = () => driving() && !paused && mode !== 'split' && !touch.on;
 function setSteer(mouse, quiet) {
   ring.on = !!mouse && !touch.on; ring.reset(); store.set('ccr_steer', ring.on ? 'mouse' : 'keys');
   const b = $('steerBtn'); if (b) b.textContent = ring.on ? '🖱️ Steering: Mousepad' : '⌨️ Steering: Keys';
@@ -691,7 +710,7 @@ function setSteer(mouse, quiet) {
 }
 ring.onGrab = () => { if (!ring.on) setSteer(true); unlockAudio();
   if (!document.pointerLockElement) try { const r = document.getElementById('game').requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* steering still works uncaptured */ } };
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) ring.reset(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { ring.reset(); if (driving() && !paused) setPause(true); } });   // Esc lands here while the pointer is captured
 function padRumble(c, heavy, light, ms, force) {
   if (!gpads.used) return; const L = locals.find(q => q.car === c); if (L) gpads.rumble(mode === 'split' ? L.pi : 0, heavy, light, ms, force);
 }
@@ -699,10 +718,16 @@ function padRumble(c, heavy, light, ms, force) {
 function padTick() {
   const { connected, lost } = gpads.poll(mode === 'split');
   if (connected) toast('🎮 Controller ready: RT gas · LT brake · B drift · Y nitro');
-  if (lost && driving()) toast('🎮 Controller disconnected');
+  if (lost && driving() && gpads.used) setPause(true, '🎮 Controller disconnected');
   if (gpads.unknown && !padTick.warned) { padTick.warned = true; toast('This browser does not recognise the controller. Try Chrome.'); }
   document.body.classList.toggle('pad', gpads.used);
-  if (driving()) { for (const L of locals) { const P = gpads.p[mode === 'split' ? L.pi : 0]; if (P.raw && P.hit(BTN.VIEW) && state === 'race') placeCar(L.car, L.car.idx, 0); } return; }
+  if (driving() && paused) {   // pause menu on the controller: D-pad/stick + A, or Menu/B to resume
+    const P = gpads.main; if (!P.raw) return; const panel = $('pause'), d = gpads.direction(performance.now()); if (d) moveFocus(panel, d);
+    if (P.hit(BTN.MENU) || P.hit(BTN.B)) setPause(false); else if (P.hit(BTN.A)) { const f = document.activeElement; if (f instanceof HTMLButtonElement && panel.contains(f)) f.click(); else moveFocus(panel, [0, 1]); }
+    return;
+  }
+  if (driving()) { for (const p of gpads.p) if (p.raw && p.hit(BTN.MENU)) { setPause(true); return; }
+    for (const L of locals) { const P = gpads.p[mode === 'split' ? L.pi : 0]; if (P.raw && P.hit(BTN.VIEW) && state === 'race') placeCar(L.car, L.car.idx, 0); } return; }
   const P = gpads.main; if (!P.raw) return;
   const finEl = $('finish'), fin = finEl && !finEl.classList.contains('hide'), menuEl = $('menu'), panel = fin ? finEl : menuEl && !menuEl.classList.contains('hide') ? $(screen) : null;
   if (!panel) return;
@@ -713,7 +738,7 @@ function padTick() {
 }
 function readInputs(dt) {
   padTick();
-  if (document.pointerLockElement && !driving()) document.exitPointerLock();
+  if (document.pointerLockElement && (!driving() || paused)) document.exitPointerLock();
   const R = mode !== 'split' && !touch.on ? ring.update(dt) : null;
   for (const L of locals) {
     const I = L.inp || (L.inp = { throttle: 0, steer: 0, hand: false, nitro: false });
@@ -727,7 +752,7 @@ function readInputs(dt) {
         const wd = Math.round(-touch.steer * 90); if (wd !== wheelDeg) { wheelDeg = wd; $('wheel').style.transform = `rotate(${wd}deg)`; } }
       else if (touch.l || touch.r) steer = touch.l - touch.r;
       hand = hand || !!touch.d; nit = nit || !!touch.n; }
-    if (state !== 'race') { thr = 0; nit = false; }
+    if (state !== 'race' || paused) { thr = 0; nit = false; if (paused) { steer = 0; hand = false; } }
     I.throttle = thr; I.steer = steer; I.hand = hand; I.nitro = nit;
   }
 }
@@ -776,7 +801,7 @@ function silentWav() { const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new 
   v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); }
 const GESTURES = ['touchend', 'click', 'keydown', 'pointerup'];
 function unlockAudio() {
-  initAudio(); if (!AC) return;
+  initAudio(); if (!AC || (paused && mode !== 'online')) return;
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
   if (!navigator.audioSession && !silentEl && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0) {
     silentEl = document.createElement('audio'); silentEl.src = silentWav(); silentEl.loop = true; silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01; }
@@ -1017,12 +1042,13 @@ function frame(now) {
   const cap = state === 'menu' ? QUAL().menuFps : QUAL().fps;
   if (cap && now - drawn < 1000 / cap - 2) return;   // skip vsyncs above the cap (120 Hz screens)
   drawn = now;
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
+  const frozen = paused && mode !== 'online';   // online races keep running for everyone else
+  const dt = frozen ? 0 : Math.min(0.05, (now - last) / 1000); last = now; time += dt;
   readInputs(dt); updateRing();
-  if (state === 'countdown') { countT -= dt; const n = Math.ceil(countT - 0.6);
+  if (state === 'countdown' && !frozen) { countT -= dt; const n = Math.ceil(countT - 0.6);
     if (n !== lastCount) { lastCount = n; if (n > 0) { views.forEach(v => flash(v, String(n), 0.8)); sfx.beep(false); } else { views.forEach(v => flash(v, 'GO!', 0.9)); sfx.beep(true); state = 'race'; } } }
   if (state === 'race') raceT += dt;
-  if (state !== 'menu') {
+  if (state !== 'menu' && !frozen) {
     const sub = 2, h = dt / sub;
     let lead = -1e9; for (const c of cars) if (isHuman(c)) lead = Math.max(lead, c.dist);
     for (let s = 0; s < sub; s++) {
