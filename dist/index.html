@@ -169,6 +169,12 @@
   body.touchui #touch { display:block; }
   #tL { left:calc(18px + env(safe-area-inset-left,0px)); bottom:calc(150px + env(safe-area-inset-bottom,0px)); } #tR { left:calc(116px + env(safe-area-inset-left,0px)); bottom:calc(150px + env(safe-area-inset-bottom,0px)); }
   #touch.tilt #tL, #touch.tilt #tR { display:none; }
+  #mring { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom,0px)); width:92px; height:92px; margin-left:-46px; border-radius:50%; border:5px solid rgba(255,255,255,.8); background:rgba(8,40,110,.35); z-index:5; pointer-events:none; }
+  #mring::before { content:''; position:absolute; left:50%; top:50%; width:10px; height:10px; margin:-5px; border-radius:50%; border:2px solid rgba(255,255,255,.5); }
+  #mring i { position:absolute; left:50%; top:50%; width:28px; height:28px; margin:-14px; border-radius:50%; background:#fff; box-shadow:0 2px 6px rgba(0,0,0,.35); }
+  #mring.held i { background:#ff4d3d; } #mring.braking i { background:#ffc83a; } #mring.drift { border-color:#5fd1ff; }
+  #mring[hidden] { display:none; }
+  body.pad button:focus { outline:3px solid #ffd23a; outline-offset:3px; }
   #wheel { position:fixed; display:none; pointer-events:auto; left:calc(22px + env(safe-area-inset-left,0px)); bottom:calc(150px + env(safe-area-inset-bottom,0px)); width:64px; height:64px; border-radius:50%; border:5px solid rgba(255,255,255,.75); background:rgba(8,40,110,.35); z-index:5; transition:transform .06s linear; }
   #wheel::before { content:''; position:absolute; left:50%; top:-2px; bottom:50%; width:6px; margin-left:-3px; background:#ffc83a; border-radius:3px; }
   #wheel::after { content:'tap to centre'; position:absolute; top:70px; left:-20px; right:-20px; text-align:center; font-size:9px; font-weight:800; letter-spacing:.06em; opacity:.75; }
@@ -204,6 +210,7 @@
 <div id="huds"></div>
 <button id="musicHud" title="Music on/off (N)">🎵</button>
 <div id="divider"></div>
+<div id="mring" hidden><i></i></div>
 <div id="touch">
   <div class="tbtn" id="tL">◀</div><div class="tbtn" id="tR">▶</div>
   <div id="wheel" title="Tap to centre steering"></div>
@@ -217,7 +224,7 @@
     <div class="who"><span>Racer <b id="nickLbl"></b> <button class="link" data-go="scrNick">change</button></span><span class="gold">● <span id="walletLbl">0</span></span><span id="statsLbl"></span><span><i class="netdot" id="netDot"></i><span id="onlineLbl"></span></span></div>
     <div class="picks">
       <div class="tracks" id="trackSeg"></div>
-      <div class="pickrow"><div class="seg" id="todSeg"><button data-n="0">☀️ Day</button><button data-n="1">🌙 Night</button></div><button class="go alt small" id="musicBtn" style="font-size:14px;padding:9px 16px">🎵 Music: ON</button><button class="go alt small" id="qualBtn" style="font-size:14px;padding:9px 16px">⚙️ Graphics: Balanced</button><button class="go alt small" id="tiltBtn" style="display:none;font-size:14px;padding:9px 16px">📱 Tilt steering</button></div>
+      <div class="pickrow"><div class="seg" id="todSeg"><button data-n="0">☀️ Day</button><button data-n="1">🌙 Night</button></div><button class="go alt small" id="musicBtn" style="font-size:14px;padding:9px 16px">🎵 Music: ON</button><button class="go alt small" id="steerBtn" style="font-size:14px;padding:9px 16px" title="Steer with keys, or click the track to steer with the mousepad (T)">⌨️ Steering: Keys</button><button class="go alt small" id="qualBtn" style="font-size:14px;padding:9px 16px">⚙️ Graphics: Balanced</button><button class="go alt small" id="tiltBtn" style="display:none;font-size:14px;padding:9px 16px">📱 Tilt steering</button></div>
     </div>
     <div class="btns">
       <button class="go wide" id="bSolo">SOLO RACE<span class="sub">vs 5 bots · earn coins</span></button>
@@ -228,7 +235,7 @@
     </div>
     <div class="keys">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>/ arrows — drive</div>
-      <div><kbd>Space</kbd>drift</div><div><kbd>Shift</kbd>nitro</div><div><kbd>R</kbd>reset</div><div><kbd>M</kbd>mute all</div><div><kbd>N</kbd>music</div><div>🎮 gamepads work too</div>
+      <div><kbd>Space</kbd>drift</div><div><kbd>Shift</kbd>nitro</div><div><kbd>R</kbd>reset</div><div><kbd>M</kbd>mute all</div><div><kbd>N</kbd>music</div><div><kbd>T</kbd>mousepad: hold click go · slide steer · pull down brake · 2-finger click drift</div><div>🎮 Xbox: RT gas · LT brake · B drift · Y nitro · View reset</div>
     </div>
   </div>
 
@@ -305,6 +312,6 @@
 <div id="invite"><span>🏁 <b id="invFrom"></b> challenges you to a race!</span><button id="invYes">ACCEPT</button><button id="invNo">Decline</button></div>
 <div id="toast"></div>
 
-<script src="game.js?v=16"></script>
+<script src="game.js?v=17"></script>
 </body>
 </html>

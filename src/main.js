@@ -14,6 +14,7 @@ import { ASSETS, loadAssets } from './assets.js';
 import { clamp, lerp, wrapA, rand, canvasTex, LAPS, RW, WALL, MAXV, ACC, GRAV, SUN, AUTO, renderer, scene, camera, sky, sun, dummy, nearestIdx, groundH,
   TX, TZ, HD, NX, NZ, VC, CURV, N, SP, pads, coins, coinMesh, buildWorld, worldTick, followWeather, gripAt, trackFrame, SC, THEMES, TRACK_IDS, setNight, theme, SCDBG, trackDist } from './world.js';
 import { initTracks, clearTracks, trackMark, tracksTick, splatAt } from './surface.js';
+import { Pads, Ring, BTN, moveFocus } from './controls.js';
 
 // build the last-used track (and time of day) before anything reads the track data
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
@@ -333,7 +334,7 @@ function stepCar(c, I, dt) {
     else if (c.view && c.lap > 0) flash(c.view, c.lap === LAPS - 1 ? 'FINAL LAP!' : 'LAP ' + (c.lap + 1), 1.4, true);
   }
 }
-function land(c) { for (let k = 0; k < 14; k++) emitDust(c, true); if (c.view) c.view.shake = 0.35; }
+function land(c) { for (let k = 0; k < 14; k++) emitDust(c, true); if (c.view) { c.view.shake = 0.35; padRumble(c, 0.5, 0.3, 140, true); } }
 // a hard hit: sparks + Blender debris, a dust burst, a dent/scorch on the body that lasts until the next reset,
 // camera shake and (for local players) a crash sound and a buzz on phones
 const hitV = new THREE.Vector3();
@@ -343,7 +344,7 @@ function crash(c, x, y, z, nx, nz, k) {
   const D = theme.dust; for (let i = 0; i < 6 + 10 * k; i++) emit(x, y - 0.4, z, nx * 3 + (Math.random() - 0.5) * 5, 1 + Math.random() * 3, nz * 3 + (Math.random() - 0.5) * 5, 0.8 + Math.random() * 0.6, 0.7 + Math.random() * 0.6, D[0], D[1], D[2], 0.35);
   if (c.model.dmgRoot) { c.model.dmgRoot.updateWorldMatrix(true, false); hitV.set(x, y, z); c.model.dmgRoot.worldToLocal(hitV);
     hitV.set(clamp(hitV.x, -0.95, 0.95), clamp(hitV.y, 0.8, 1.9), clamp(hitV.z, -1.9, 1.75)); addDamage(c.model.wearU, hitV, 0.35 + 0.65 * k); }
-  if (c.view) { c.view.shake = Math.max(c.view.shake, 0.3 + 0.9 * k); sfx.crash(k); if (touch.on && navigator.vibrate) try { navigator.vibrate(15 + Math.round(45 * k)); } catch (e) {} }
+  if (c.view) { c.view.shake = Math.max(c.view.shake, 0.3 + 0.9 * k); sfx.crash(k); padRumble(c, 0.35 + 0.65 * k, 0.3 + 0.5 * k, 120 + Math.round(240 * k), true); if (touch.on && navigator.vibrate) try { navigator.vibrate(15 + Math.round(45 * k)); } catch (e) {} }
 }
 // remote cars: smooth towards the latest snapshot, extrapolated by its velocity
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -621,6 +622,7 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true; if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyM') { muted = !muted; syncMusic(); }
   if (e.code === 'KeyN') toggleMusic();
+  if (e.code === 'KeyT' && !touch.on && mode !== 'split') setSteer(!ring.on);
   if (state === 'race') { if (e.code === 'KeyR' && locals[0]) placeCar(locals[0].car, locals[0].car.idx, 0); if (e.code === 'Backspace' && locals[1]) placeCar(locals[1].car, locals[1].car.idx, 0); }
   if (e.code === 'Escape' && state === 'menu') showScreen('scrMain');
 });
@@ -677,17 +679,49 @@ if ('ontouchstart' in window || (navigator.maxTouchPoints > 0 && matchMedia('(po
   syncTouchUI();
 }
 let wheelDeg = 0;
-function readInputs() {
-  const pads = (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean);
+// ── Xbox controller + mousepad ring (same scheme as Apex Karts; see src/controls.js) ──
+const gpads = new Pads(), ring = new Ring(document.getElementById('game'));
+const driving = () => state === 'race' || state === 'countdown';
+ring.active = () => driving() && mode !== 'split' && !touch.on;
+function setSteer(mouse, quiet) {
+  ring.on = !!mouse && !touch.on; ring.reset(); store.set('ccr_steer', ring.on ? 'mouse' : 'keys');
+  const b = $('steerBtn'); if (b) b.textContent = ring.on ? '🖱️ Steering: Mousepad' : '⌨️ Steering: Keys';
+  if (!ring.on && document.pointerLockElement) document.exitPointerLock();
+  if (!quiet && driving()) toast(ring.on ? 'Mousepad steering: hold click to go, slide to steer, pull down to brake' : 'Key steering');
+}
+ring.onGrab = () => { if (!ring.on) setSteer(true); unlockAudio();
+  if (!document.pointerLockElement) try { const r = document.getElementById('game').requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* steering still works uncaptured */ } };
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) ring.reset(); });
+function padRumble(c, heavy, light, ms, force) {
+  if (!gpads.used) return; const L = locals.find(q => q.car === c); if (L) gpads.rumble(mode === 'split' ? L.pi : 0, heavy, light, ms, force);
+}
+// menus, results and in-race buttons on the controller
+function padTick() {
+  const { connected, lost } = gpads.poll(mode === 'split');
+  if (connected) toast('🎮 Controller ready: RT gas · LT brake · B drift · Y nitro');
+  if (lost && driving()) toast('🎮 Controller disconnected');
+  if (gpads.unknown && !padTick.warned) { padTick.warned = true; toast('This browser does not recognise the controller. Try Chrome.'); }
+  document.body.classList.toggle('pad', gpads.used);
+  if (driving()) { for (const L of locals) { const P = gpads.p[mode === 'split' ? L.pi : 0]; if (P.raw && P.hit(BTN.VIEW) && state === 'race') placeCar(L.car, L.car.idx, 0); } return; }
+  const P = gpads.main; if (!P.raw) return;
+  const finEl = $('finish'), fin = finEl && !finEl.classList.contains('hide'), menuEl = $('menu'), panel = fin ? finEl : menuEl && !menuEl.classList.contains('hide') ? $(screen) : null;
+  if (!panel) return;
+  const d = gpads.direction(performance.now()); if (d) moveFocus(panel, d);
+  if (P.hit(BTN.A)) { const f = document.activeElement; unlockAudio(); if (f instanceof HTMLButtonElement && panel.contains(f)) f.click(); else moveFocus(panel, [0, 1]); }
+  else if (P.hit(BTN.B)) { if (fin) $('menuBtn').click(); else if (screen !== 'scrMain') { const b = panel.querySelector('.back'); if (b) b.click(); else showScreen('scrMain'); } }
+  else if (P.hit(BTN.MENU)) { unlockAudio(); const g = fin ? $('againBtn') : panel.querySelector('.btns .go:not(:disabled), .row .go:not(:disabled)') || panel.querySelector('.go:not(:disabled)'); if (g) g.click(); }
+}
+function readInputs(dt) {
+  padTick();
+  if (document.pointerLockElement && !driving()) document.exitPointerLock();
+  const R = mode !== 'split' && !touch.on ? ring.update(dt) : null;
   for (const L of locals) {
     const I = L.inp || (L.inp = { throttle: 0, steer: 0, hand: false, nitro: false });
     const map = mode === 'split' ? (L.pi ? KM.p2 : KM.p1) : KM.solo, any = (a) => a.some(c => keys[c]);
     let thr = any(map.down) ? -1 : any(map.up) ? 1 : 0, steer = (any(map.left) ? 1 : 0) - (any(map.right) ? 1 : 0), hand = any(map.drift), nit = any(map.nitro);
-    const gp = pads[mode === 'split' ? L.pi : 0];
-    if (gp) { const b = (n) => gp.buttons[n] || { pressed: false, value: 0 }, ax = gp.axes[0] || 0;
-      if (Math.abs(ax) > 0.14) steer = -Math.sign(ax) * Math.min(1, (Math.abs(ax) - 0.14) / 0.8);
-      if (b(6).value > 0.2) thr = -1; else if (b(7).value > 0.1 || b(0).pressed) thr = Math.max(thr, b(0).pressed ? 1 : b(7).value);
-      hand = hand || b(2).pressed || b(5).pressed; nit = nit || b(1).pressed || b(4).pressed || b(3).pressed; }
+    const P = gpads.p[mode === 'split' ? L.pi : 0];
+    if (P.raw) { if (Math.abs(P.steer) > 0.005) steer = P.steer; if (P.brake > 0.2) thr = -1; else if (P.gas > 0.05) thr = Math.max(thr, P.gas); hand = hand || P.drift; nit = nit || P.nitro; }
+    if (R && L === locals[0]) { if (steer === 0) steer = R.steer; if (R.throttle < 0) thr = -1; else if (thr === 0) thr = R.throttle; hand = hand || ring.drift; }
     if (mode !== 'split' && touch.on) { if (touch.b) thr = -1; else if (thr === 0) thr = 1;
       if (touch.tilt && touch.tiltOk) { let d = touch.raw - touch.zero; d = Math.abs(d) < 1.5 ? 0 : d - Math.sign(d) * 1.5; touch.steer = clamp(d / 20, -1, 1); steer = touch.steer;
         const wd = Math.round(-touch.steer * 90); if (wd !== wheelDeg) { wheelDeg = wd; $('wheel').style.transform = `rotate(${wd}deg)`; } }
@@ -696,6 +730,12 @@ function readInputs() {
     if (state !== 'race') { thr = 0; nit = false; }
     I.throttle = thr; I.steer = steer; I.hand = hand; I.nitro = nit;
   }
+}
+// the on-screen ring: its dot follows the pointer, red while the gas is held, yellow when braking
+function updateRing() {
+  const el = $('mring'), show = ring.on && ring.active() && !gpads.used; if (el.hidden === show) el.hidden = !show; if (!show) return;
+  const r = 34 / Math.max(1, Math.hypot(ring.dot, ring.pull)); el.firstChild.style.transform = `translate(${(ring.dot * r).toFixed(1)}px, ${(ring.pull * r).toFixed(1)}px)`;
+  el.classList.toggle('held', ring.held); el.classList.toggle('braking', ring.pull > 0.42); el.classList.toggle('drift', ring.drift);
 }
 
 // ───────────────────────── menus: nickname, garage, split setup, leaderboard, online lobby ─────────────────────────
@@ -724,7 +764,7 @@ function setTrack(id, quiet) {
 }
 function setTimeOfDay(n, quiet) { if (n === isNight) return; isNight = n; if (!quiet) store.set('ccr_night', n); setNight(n); renderPickers(); if (screen === 'scrOnline') renderLobby(); }
 musicOn = store.get('ccr_music', true);
-syncMusic(); $('musicBtn').onclick = toggleMusic; $('qualBtn').onclick = cycleQuality; $('musicHud').onclick = (e) => { e.stopPropagation(); toggleMusic(); };
+syncMusic(); $('musicBtn').onclick = toggleMusic; $('steerBtn').onclick = () => setSteer(!ring.on); if (touch.on) $('steerBtn').style.display = 'none'; setSteer(store.get('ccr_steer', 'keys') === 'mouse', true); $('qualBtn').onclick = cycleQuality; $('musicHud').onclick = (e) => { e.stopPropagation(); toggleMusic(); };
 // browsers only allow audio after a user gesture: start menu music on the first tap/key
 // Phones only let audio start inside a real tap (touchend / click, not pointerdown), so keep trying on every
 // gesture until the context is running, and re-arm if the OS suspends it (calls, backgrounding, lock screen).
@@ -941,6 +981,7 @@ function tyreMarks(c, dt) {
     const k = !c.grounded || sp < 1 || g < -0.1 ? 0 : clamp(soft + slide * 0.6 + spinUp, 0, 1) * Math.min(1, sp / 4);
     trackMark(c.marks[s], x, g + (trackDist(x, z) < 10.8 ? 0.19 : 0.05), z, sh, ch, M.ww * 0.46, k);
   }
+  if (c.view && state === 'race' && c.grounded && (c.off || 0) > 0.1 && sp > 5) padRumble(c, 0.12 * c.off, 0.22 * c.off, 120);
   if (c.grounded && sp > 4 && M.wearU) { const w = splatAt(c.x, c.z), pick = (MUD_PICKUP[trackId] || 0) * w.b * (c.off > 0 ? 1 : 0.5);
     if (pick > 0.01) { c.wear = Math.min(1, c.wear + pick * dt * 0.025 * Math.min(1, sp / 20)); M.wearU.wearAmt.value = c.wear; } }
 }
@@ -977,7 +1018,7 @@ function frame(now) {
   if (cap && now - drawn < 1000 / cap - 2) return;   // skip vsyncs above the cap (120 Hz screens)
   drawn = now;
   const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
-  readInputs();
+  readInputs(dt); updateRing();
   if (state === 'countdown') { countT -= dt; const n = Math.ceil(countT - 0.6);
     if (n !== lastCount) { lastCount = n; if (n > 0) { views.forEach(v => flash(v, String(n), 0.8)); sfx.beep(false); } else { views.forEach(v => flash(v, 'GO!', 0.9)); sfx.beep(true); state = 'race'; } } }
   if (state === 'race') raceT += dt;
@@ -1033,7 +1074,7 @@ function frame(now) {
   else { me = newProfile('Racer'); if (legacy && !me.best) me.best = legacy; setupSolo(); showScreen('scrNick'); }
   resetRace(); applyQuality();
 }
-window.__game = { SCDBG, get SC() { return SC; }, get N() { return N; }, get SP() { return SP; }, get track() { return trackId; }, setTrack, setTimeOfDay, placeCar, cars, views, get locals() { return locals; }, get state() { return state; }, get mode() { return mode; }, get raceT() { return raceT; }, startRace, setupSplit, getProfile, get me() { return me; }, net, renderer, profiles, board, ASSETS, setLook, createMusic, crash, get AC() { return AC; } };
+window.__game = { get ring() { return ring; }, get gpads() { return gpads; }, SCDBG, get SC() { return SC; }, get N() { return N; }, get SP() { return SP; }, get track() { return trackId; }, setTrack, setTimeOfDay, placeCar, cars, views, get locals() { return locals; }, get state() { return state; }, get mode() { return mode; }, get raceT() { return raceT; }, startRace, setupSplit, getProfile, get me() { return me; }, net, renderer, profiles, board, ASSETS, setLook, createMusic, crash, get AC() { return AC; } };
 requestAnimationFrame(frame);
 
 // Blender assets stream in after the first frame; once ready, rebuild the world and the buggies with them.
